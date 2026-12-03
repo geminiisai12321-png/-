@@ -1,0 +1,661 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>地牢獵人</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;800&display=swap">
+<style>
+/* Layout: HUD and two bars above a single dungeon arena; level-up cards and start/end screens overlay the arena. */
+:root {
+  color-scheme: dark;
+  --bg: #0d0b16;
+  --panel: #1a1730;
+  --line: #3a3560;
+  --fg: #ece8fa;
+  --muted: #968fb8;
+  --accent: #ffb454;
+  --hp: #ff5d6c;
+  --xp: #7fe3ff;
+  --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  padding-block: 16px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.game { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.hud { display: flex; justify-content: space-between; gap: 12px; }
+.stat { min-width: 0; }
+.label { display: block; font-size: 12px; letter-spacing: .12em; color: var(--muted); white-space: nowrap; }
+.value { display: block; font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.bar { position: relative; background: var(--panel); border-radius: 8px; overflow: hidden; }
+.bar i { display: block; height: 100%; }
+.bar.hp { height: 18px; }
+.bar.hp i { background: var(--hp); width: 100%; }
+.bar.xp { height: 8px; }
+.bar.xp i { background: var(--xp); width: 0; }
+.bar b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+.field { position: relative; border-radius: 14px; overflow: hidden; background: var(--panel); }
+canvas { display: block; width: 100%; aspect-ratio: 3 / 4; touch-action: none; }
+.overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px; padding: 22px; text-align: center;
+  background: rgba(13, 11, 22, .82);
+}
+.overlay h1 { margin: 0; font-size: 34px; font-weight: 800; text-wrap: balance; }
+.overlay h2 { margin: 0; font-size: 24px; font-weight: 800; color: var(--accent); }
+.overlay p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.7; max-width: 32ch; }
+.overlay .result { font-size: 17px; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.cards { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+button {
+  font: inherit; font-weight: 800; font-size: 17px; padding: 12px 28px; border: 0; border-radius: 10px;
+  background: var(--accent); color: #231500; cursor: pointer;
+}
+button:hover { filter: brightness(1.08); }
+button:focus-visible { outline: 3px solid var(--xp); outline-offset: 3px; }
+button.card {
+  display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left;
+  background: var(--panel); color: var(--fg); border: 2px solid var(--line); padding: 10px 14px; font-size: 16px;
+}
+button.card:hover { border-color: var(--accent); filter: none; }
+button.card small { font-size: 13px; font-weight: 500; color: var(--muted); }
+button.card em { font-style: normal; color: var(--accent); font-size: 12px; letter-spacing: .08em; }
+button.ghost { background: var(--panel); color: var(--muted); font-size: 13px; padding: 6px 12px; border-radius: 8px; }
+.modes { display: flex; gap: 8px; }
+button.mode { background: var(--panel); color: var(--muted); border: 2px solid var(--line); padding: 8px 18px; font-size: 15px; }
+button.mode:hover { filter: none; border-color: var(--muted); }
+button.mode[aria-pressed="true"] { border-color: var(--accent); color: var(--fg); }
+.pausebtn {
+  position: absolute; top: 8px; right: 8px; z-index: 2; font-size: 13px; padding: 6px 14px; border-radius: 8px;
+  background: rgba(26, 23, 48, .8); color: var(--fg); border: 1px solid var(--line);
+}
+button.sec { background: var(--panel); color: var(--fg); border: 2px solid var(--line); font-size: 15px; padding: 10px 24px; }
+button.sec:hover { filter: none; border-color: var(--muted); }
+.foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
+</style>
+
+<main class="game">
+  <div class="hud">
+    <div class="stat"><span class="label">等級</span><span class="value" id="lv">1</span></div>
+    <div class="stat"><span class="label">時間</span><span class="value" id="time">0:00</span></div>
+    <div class="stat"><span class="label">擊殺</span><span class="value" id="kills">0</span></div>
+    <div class="stat"><span class="label">最久存活</span><span class="value" id="best">0:00</span></div>
+  </div>
+  <div class="bar hp"><i id="hpf"></i><b id="hpt">100 / 100</b></div>
+  <div class="bar xp"><i id="xpf"></i></div>
+  <div class="field">
+    <canvas id="c" aria-label="地牢獵人遊戲畫面"></canvas>
+    <button class="pausebtn" id="pausebtn" type="button" hidden>暫停</button>
+    <div class="overlay" id="overlay">
+      <h1 id="ot">地牢獵人</h1>
+      <p id="od">按住畫面拖曳來移動(電腦可用方向鍵或 WASD)。你會自動攻擊最近的怪物,撿起寶石升級,撐得越久越強。</p>
+      <div class="result" id="or" hidden></div>
+      <div class="modes" role="group" aria-label="難度">
+        <button class="mode" type="button" data-m="easy" aria-pressed="false">簡單</button>
+        <button class="mode" type="button" data-m="normal" aria-pressed="true">普通</button>
+        <button class="mode" type="button" data-m="hard" aria-pressed="false">困難</button>
+      </div>
+      <button id="go" type="button">進入地牢</button>
+      <button class="ghost" id="clear" type="button">清除紀錄</button>
+    </div>
+    <div class="overlay" id="lvlup" hidden>
+      <h2>升級!選一個強化</h2>
+      <div class="cards" id="cards"></div>
+    </div>
+    <div class="overlay" id="pauseov" hidden>
+      <h2>已暫停</h2>
+      <button id="resume" type="button">繼續</button>
+      <button class="sec" id="restart" type="button">重新開始</button>
+      <button class="sec" id="quit" type="button">退出遊戲</button>
+      <p>退出遊戲會保存你目前的最高紀錄。</p>
+    </div>
+  </div>
+  <div class="foot"><span id="bossnote">每 75 秒會出現一隻首領</span><button class="ghost" id="snd" type="button">音效:開</button></div>
+</main>
+
+<script>
+(function () {
+  var W = 360, H = 480;
+  var cv = document.getElementById("c"), ctx = cv.getContext("2d");
+  var $ = function (id) { return document.getElementById(id); };
+  var lvEl = $("lv"), timeEl = $("time"), killsEl = $("kills"), bestEl = $("best");
+  var hpf = $("hpf"), hpt = $("hpt"), xpf = $("xpf");
+  var overlay = $("overlay"), lvlup = $("lvlup"), cardsEl = $("cards");
+  var ot = $("ot"), od = $("od"), orr = $("or"), go = $("go"), sndBtn = $("snd");
+  var reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var FONT = getComputedStyle(document.body).fontFamily;
+
+  function fmt(s) { s = Math.floor(s); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60); }
+  var MODES = {
+    easy:   { name: "簡單", hp: 130, mhp: 0.7, edmg: 0.6, esp: 0.9,  spawn: 1.4, cap: 40, boss: 90 },
+    normal: { name: "普通", hp: 100, mhp: 1,   edmg: 1,   esp: 1,    spawn: 1,   cap: 60, boss: 75 },
+    hard:   { name: "困難", hp: 80,  mhp: 1.4, edmg: 1.4, esp: 1.15, spawn: 0.7, cap: 80, boss: 60 }
+  };
+  var mode = "normal", best = 0, rec = null;
+  try { var sm = localStorage.getItem("dungeon-hunter-mode"); if (MODES[sm]) mode = sm; } catch (e) {}
+  function bestKey() { return "dungeon-hunter-best" + (mode === "normal" ? "" : "-" + mode); }
+  function recKey() { return "dungeon-hunter-rec-" + mode; }
+  function showRecord() {
+    var n = MODES[mode].name, s;
+    if (rec) s = n + " · 最佳 存活 " + fmt(rec.t) + " · 擊殺 " + rec.k + " · 等級 " + rec.l;
+    else if (best > 0) s = n + " · 最佳 存活 " + fmt(best);
+    else s = n + " · 尚無紀錄";
+    orr.hidden = false; orr.textContent = s;
+  }
+  function loadBest() {
+    best = 0;
+    rec = null;
+    try { best = parseInt(localStorage.getItem(bestKey()) || "0", 10) || 0; } catch (e) {}
+    try { rec = JSON.parse(localStorage.getItem(recKey()) || "null"); } catch (e) {}
+    bestEl.textContent = fmt(best);
+  }
+  var modeBtns = document.querySelectorAll("button.mode");
+  function setMode(m) {
+    mode = m;
+    try { localStorage.setItem("dungeon-hunter-mode", m); } catch (e) {}
+    for (var i = 0; i < modeBtns.length; i++) modeBtns[i].setAttribute("aria-pressed", modeBtns[i].getAttribute("data-m") === m ? "true" : "false");
+    loadBest();
+    if (state !== "play" && state !== "paused" && state !== "levelup") {
+      showRecord();
+      if (state === "over") { ot.textContent = "選擇難度"; od.textContent = "換好難度後,按「再戰一次」。"; }
+    }
+    $("bossnote").textContent = "每 " + MODES[m].boss + " 秒會出現一隻首領";
+  }
+  for (var mi = 0; mi < modeBtns.length; mi++) {
+    (function (b) { b.addEventListener("click", function () { setMode(b.getAttribute("data-m")); }); })(modeBtns[mi]);
+  }
+  setMode(mode);
+
+  /* ---------- sound ---------- */
+  var actx = null, soundOn = true;
+  function ensureAudio() {
+    try {
+      if (!actx) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+      if (actx && actx.state === "suspended") actx.resume();
+    } catch (e) {}
+  }
+  function beep(f, d, type, v, slide, delay) {
+    if (!soundOn || !actx) return;
+    try {
+      var t0 = actx.currentTime + (delay || 0);
+      var o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || "sine";
+      o.frequency.setValueAtTime(f, t0);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, slide), t0 + d);
+      g.gain.setValueAtTime(v || 0.05, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+      o.connect(g); g.connect(actx.destination);
+      o.start(t0); o.stop(t0 + d);
+    } catch (e) {}
+  }
+  sndBtn.addEventListener("click", function () { soundOn = !soundOn; sndBtn.textContent = "音效:" + (soundOn ? "開" : "關"); });
+
+  /* ---------- canvas ---------- */
+  function resize() {
+    var dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    ctx.setTransform(w * dpr / W, 0, 0, h * dpr / H, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  /* ---------- data ---------- */
+  var TYPES = {
+    slime: { hp: 20, sp: 38, dmg: 8,  r: 11, xp: 1 },
+    bat:   { hp: 8,  sp: 80, dmg: 6,  r: 8,  xp: 1 },
+    brute: { hp: 70, sp: 30, dmg: 16, r: 16, xp: 4 },
+    boss:  { hp: 380, sp: 27, dmg: 24, r: 30, xp: 0 }
+  };
+  var POOL = [
+    { id: "dmg",   name: "攻擊力",   max: 15, desc: "傷害 +30%", ap: function () { P.dmg *= 1.3; } },
+    { id: "rate",  name: "攻速",     max: 8,  desc: "攻擊間隔 -20%", ap: function () { P.cd = Math.max(0.12, P.cd * 0.8); } },
+    { id: "multi", name: "多重射擊", max: 4,  desc: "每次多射 1 發", ap: function () { P.shots++; } },
+    { id: "pierce",name: "穿透",     max: 4,  desc: "子彈多穿透 1 隻怪", ap: function () { P.pierce++; } },
+    { id: "speed", name: "疾走",     max: 5,  desc: "移動速度 +15%", ap: function () { P.speed *= 1.15; } },
+    { id: "hp",    name: "強健",     max: 6,  desc: "最大生命 +25,並回復 25", ap: function () { P.maxhp += 25; P.hp = Math.min(P.maxhp, P.hp + 25); } },
+    { id: "blade", name: "旋轉刀刃", max: 6,  desc: "環繞身邊的刀刃 +1", ap: function () { P.blades++; } },
+    { id: "pick",  name: "磁鐵",     max: 4,  desc: "拾取範圍 +50%", ap: function () { P.pick *= 1.5; } },
+    { id: "heal",  name: "治療",     max: 3, desc: "立即回復 40 生命", ap: function () { P.hp = Math.min(P.maxhp, P.hp + 40); } }
+  ];
+
+  var state = "ready", t = 0, keys = {};
+  var P, enemies, shots, gems, parts, floaters, nextId, time, kills, spawnT, nextBoss, bossN, nextSwarm;
+  var banner = "", bannerT = 0, shake = 0, flash = 0, pending = 0;
+  var joy = { on: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0 };
+  var tiles = [];
+  for (var i = 0; i < 22; i++) tiles.push({ x: Math.random() * W, y: Math.random() * H, s: 3 + Math.random() * 5 });
+
+  function reset() {
+    P = { x: W / 2, y: H / 2, r: 11, hp: MODES[mode].hp, maxhp: MODES[mode].hp, speed: 105, inv: 0, fx: 0, fy: -1,
+          lvl: 1, xp: 0, need: 11, dmg: 15, cd: 0.7, cdT: 0.3, shots: 1, pierce: 0, blades: 0, ang: 0, pick: 48, up: {} };
+    enemies = []; shots = []; gems = []; parts = []; floaters = [];
+    nextId = 1; time = 0; kills = 0; spawnT = 0.6; nextBoss = MODES[mode].boss; bossN = 0; nextSwarm = 35;
+    banner = ""; bannerT = 0; shake = 0; flash = 0; pending = 0;
+    hud();
+  }
+  function hud() {
+    lvEl.textContent = P.lvl; killsEl.textContent = kills; timeEl.textContent = fmt(time);
+    hpf.style.width = Math.max(0, P.hp / P.maxhp * 100) + "%";
+    hpt.textContent = Math.max(0, Math.ceil(P.hp)) + " / " + P.maxhp;
+    xpf.style.width = Math.min(100, P.xp / P.need * 100) + "%";
+  }
+  function say(s, d) { banner = s; bannerT = d || 1.4; }
+
+  /* ---------- spawning ---------- */
+  function spawnEnemy(type, side) {
+    var d = TYPES[type], sc = 1 + time / 60 + Math.pow(time / 180, 2), M = MODES[mode];
+    if (side === undefined) side = Math.floor(Math.random() * 4);
+    var x, y, m = 24;
+    if (side === 0) { x = Math.random() * W; y = -m; }
+    else if (side === 1) { x = W + m; y = Math.random() * H; }
+    else if (side === 2) { x = Math.random() * W; y = H + m; }
+    else { x = -m; y = Math.random() * H; }
+    var hp = d.hp * sc * M.mhp * (type === "boss" ? 1 + bossN * 0.7 : 1);
+    enemies.push({ id: nextId++, type: type, x: x, y: y, hp: hp, maxhp: hp, sp: d.sp * M.esp * (1 + Math.min(0.6, time / 600)), dmg: d.dmg * M.edmg * (1 + time / 150), r: d.r, xp: d.xp,
+                   kx: 0, ky: 0, flash: 0, bc: 0, ph: Math.random() * 6 });
+  }
+  function pickType() {
+    var r = Math.random();
+    if (time > 45 && r < Math.min(0.35, 0.12 + (time - 45) / 600)) return "brute";
+    if (time > 18 && r < 0.4) return "bat";
+    return "slime";
+  }
+
+  /* ---------- combat ---------- */
+  function dropGem(x, y, v, heart) { gems.push({ x: x, y: y, v: v, heart: !!heart }); }
+  function burst(x, y, c, n) {
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * 6.28, s = 30 + Math.random() * 110;
+      parts.push({ x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: .35 + Math.random() * .35, c: c });
+    }
+  }
+  function kill(e) {
+    e.dead = true; kills++;
+    var col = e.type === "slime" ? "#6fd36f" : e.type === "bat" ? "#a56bff" : e.type === "brute" ? "#c4553b" : "#ff4b5e";
+    burst(e.x, e.y, col, e.type === "boss" ? 40 : 10);
+    if (e.type === "boss") {
+      for (var i = 0; i < 6; i++) dropGem(e.x + Math.cos(i) * 22, e.y + Math.sin(i) * 22, 4);
+      dropGem(e.x, e.y, 0, true);
+      say("擊敗首領!", 1.6); shake = 1; beep(200, .5, "sawtooth", .08, 600);
+    } else {
+      dropGem(e.x, e.y, e.xp);
+      if (Math.random() < 0.03) dropGem(e.x + 8, e.y, 0, true);
+      beep(260 + Math.random() * 80, .07, "square", .025, 120);
+    }
+  }
+  function hurt(e, dmg, nx, ny, kb) {
+    e.hp -= dmg; e.flash = 0.1;
+    e.kx += nx * kb; e.ky += ny * kb;
+    if (floaters.length < 40) floaters.push({ x: e.x, y: e.y - e.r, t: .5, s: String(Math.round(dmg)), c: "#fff", sm: true });
+    if (e.hp <= 0 && !e.dead) kill(e);
+  }
+
+  /* ---------- level up ---------- */
+  function showCards() {
+    state = "levelup";
+    var avail = POOL.filter(function (u) { return (P.up[u.id] || 0) < u.max; });
+    var chosen = [];
+    while (chosen.length < 3 && avail.length) chosen.push(avail.splice(Math.floor(Math.random() * avail.length), 1)[0]);
+    if (!chosen.length) { P.hp = Math.min(P.maxhp, P.hp + 30); state = "play"; return; }
+    cardsEl.textContent = "";
+    chosen.forEach(function (u, i) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "card";
+      var lv = P.up[u.id] || 0;
+      var em = document.createElement("em"); em.textContent = (i + 1) + " · Lv " + lv + " → " + (lv + 1);
+      var nm = document.createElement("span"); nm.textContent = u.name;
+      var sm = document.createElement("small"); sm.textContent = u.desc;
+      b.appendChild(em); b.appendChild(nm); b.appendChild(sm);
+      b.addEventListener("click", function () { choose(u); });
+      cardsEl.appendChild(b);
+    });
+    lvlup.hidden = false;
+    beep(520, .1, "triangle", .06, null, 0); beep(780, .1, "triangle", .06, null, .1); beep(1040, .18, "triangle", .06, null, .2);
+    var first = cardsEl.querySelector("button"); if (first) first.focus();
+  }
+  function choose(u) {
+    P.up[u.id] = (P.up[u.id] || 0) + 1; u.ap();
+    lvlup.hidden = true; state = "play";
+    checkLevel(); hud();
+  }
+  function checkLevel() {
+    if (P.xp >= P.need) {
+      P.xp -= P.need; P.lvl++; P.need = 6 + P.lvl * 5;
+      hud(); showCards();
+    }
+  }
+
+  /* ---------- update ---------- */
+  function update(dt) {
+    t += dt;
+    shake = Math.max(0, shake - dt * 2.5); flash = Math.max(0, flash - dt * 2.5);
+    if (bannerT > 0) bannerT -= dt;
+    for (var j = parts.length - 1; j >= 0; j--) {
+      var p = parts[j]; p.life -= dt;
+      if (p.life <= 0) { parts.splice(j, 1); continue; }
+      p.x += p.vx * dt; p.y += p.vy * dt;
+    }
+    for (var k = floaters.length - 1; k >= 0; k--) {
+      var f = floaters[k]; f.t -= dt; f.y -= 34 * dt;
+      if (f.t <= 0) floaters.splice(k, 1);
+    }
+    if (state !== "play") return;
+    time += dt; P.inv = Math.max(0, P.inv - dt);
+
+    // move
+    var dx = joy.dx, dy = joy.dy;
+    var kx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0), ky = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+    if (kx || ky) { var kl = Math.hypot(kx, ky); dx = kx / kl; dy = ky / kl; }
+    if (dx || dy) { P.fx = dx; P.fy = dy; }
+    P.x = Math.max(P.r, Math.min(W - P.r, P.x + dx * P.speed * dt));
+    P.y = Math.max(P.r, Math.min(H - P.r, P.y + dy * P.speed * dt));
+
+    // spawning
+    spawnT -= dt;
+    if (spawnT <= 0) {
+      if (enemies.length < MODES[mode].cap + Math.min(60, Math.floor(time / 10))) spawnEnemy(pickType());
+      spawnT = Math.max(0.1, 1.1 - time / 100) * MODES[mode].spawn;
+    }
+    if (time >= nextBoss) {
+      nextBoss += MODES[mode].boss; bossN++; say("首領出現!", 1.8); shake = .6;
+      beep(110, .6, "sawtooth", .08, 70);
+      spawnEnemy("boss");
+    }
+
+    // auto attack
+    P.cdT -= dt;
+    if (P.cdT <= 0) {
+      var near = null, nd = 270 * 270;
+      for (var i = 0; i < enemies.length; i++) {
+        var e = enemies[i], d2 = (e.x - P.x) * (e.x - P.x) + (e.y - P.y) * (e.y - P.y);
+        if (d2 < nd) { nd = d2; near = e; }
+      }
+      if (near) {
+        var base = Math.atan2(near.y - P.y, near.x - P.x);
+        for (var q = 0; q < P.shots; q++) {
+          var a = base + (q - (P.shots - 1) / 2) * 0.2;
+          shots.push({ x: P.x, y: P.y, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300, life: 1.1, pierce: P.pierce, hit: {} });
+        }
+        P.cdT = P.cd; beep(780, .04, "square", .015, 500);
+      }
+    }
+    for (var si = shots.length - 1; si >= 0; si--) {
+      var sh = shots[si]; sh.x += sh.vx * dt; sh.y += sh.vy * dt; sh.life -= dt;
+      var gone = sh.life <= 0 || sh.x < -20 || sh.x > W + 20 || sh.y < -20 || sh.y > H + 20;
+      for (var ei = 0; ei < enemies.length && !gone; ei++) {
+        var en = enemies[ei];
+        if (en.dead || sh.hit[en.id]) continue;
+        var ddx = en.x - sh.x, ddy = en.y - sh.y;
+        if (ddx * ddx + ddy * ddy < (en.r + 4) * (en.r + 4)) {
+          sh.hit[en.id] = 1;
+          var dl = Math.hypot(ddx, ddy) || 1;
+          hurt(en, P.dmg, ddx / dl, ddy / dl, en.type === "boss" ? 8 : 90);
+          if (sh.pierce-- <= 0) gone = true;
+        }
+      }
+      if (gone) shots.splice(si, 1);
+    }
+
+    // blades
+    P.ang += dt * 3.4;
+    if (P.blades > 0) {
+      for (var bi = 0; bi < P.blades; bi++) {
+        var ba = P.ang + bi * 6.283 / P.blades, bx = P.x + Math.cos(ba) * 42, by = P.y + Math.sin(ba) * 42;
+        for (var bj = 0; bj < enemies.length; bj++) {
+          var be = enemies[bj];
+          if (be.dead || be.bc > 0) continue;
+          var bdx = be.x - bx, bdy = be.y - by;
+          if (bdx * bdx + bdy * bdy < (be.r + 8) * (be.r + 8)) {
+            var bl = Math.hypot(bdx, bdy) || 1;
+            hurt(be, P.dmg * 0.8, bdx / bl, bdy / bl, be.type === "boss" ? 6 : 120);
+            be.bc = 0.35;
+          }
+        }
+      }
+    }
+
+    // enemies
+    for (var m = 0; m < enemies.length; m++) {
+      var o = enemies[m]; if (o.dead) continue;
+      o.flash = Math.max(0, o.flash - dt); o.bc = Math.max(0, o.bc - dt);
+      var tx = P.x - o.x, ty = P.y - o.y, tl = Math.hypot(tx, ty) || 1;
+      tx /= tl; ty /= tl;
+      var wob = o.type === "bat" ? Math.sin(time * 5 + o.ph) * 0.9 : 0;
+      var mx = tx - ty * wob, my = ty + tx * wob;
+      o.x += (mx * o.sp + o.kx) * dt; o.y += (my * o.sp + o.ky) * dt;
+      var decay = Math.max(0, 1 - dt * 7); o.kx *= decay; o.ky *= decay;
+      if (tl < o.r + P.r - 2 && P.inv <= 0) {
+        P.hp -= o.dmg; P.inv = 0.7; shake = .6; flash = .5;
+        o.kx -= tx * 140; o.ky -= ty * 140;
+        burst(P.x, P.y, "#ff5d6c", 8); beep(150, .25, "sawtooth", .07, 60);
+        if (P.hp <= 0) { P.hp = 0; hud(); end(); return; }
+      }
+    }
+    // separation
+    for (var a1 = 0; a1 < enemies.length; a1++) {
+      var A = enemies[a1]; if (A.dead) continue;
+      for (var b1 = a1 + 1; b1 < enemies.length; b1++) {
+        var B = enemies[b1]; if (B.dead) continue;
+        var sx = B.x - A.x, sy = B.y - A.y, md = A.r + B.r;
+        if (Math.abs(sx) > md || Math.abs(sy) > md) continue;
+        var sd = Math.hypot(sx, sy);
+        if (sd > 0 && sd < md) { var pu = (md - sd) * 0.25 / sd; A.x -= sx * pu; A.y -= sy * pu; B.x += sx * pu; B.y += sy * pu; }
+      }
+    }
+    enemies = enemies.filter(function (x) { return !x.dead; });
+
+    // gems
+    for (var g = gems.length - 1; g >= 0; g--) {
+      var gm = gems[g], gx = P.x - gm.x, gy = P.y - gm.y, gd = Math.hypot(gx, gy);
+      if (gd < P.pick) { gm.x += gx / gd * 240 * dt; gm.y += gy / gd * 240 * dt; }
+      if (gd < P.r + 6) {
+        gems.splice(g, 1);
+        if (gm.heart) { P.hp = Math.min(P.maxhp, P.hp + 25); floaters.push({ x: P.x, y: P.y - 14, t: .7, s: "+25", c: "#ff8f9a" }); beep(600, .1, "sine", .05, 900); }
+        else { P.xp += gm.v; beep(900 + Math.min(P.xp, 30) * 10, .04, "sine", .02); }
+      }
+    }
+    hud();
+    if (state === "play") checkLevel();
+  }
+
+  /* ---------- draw ---------- */
+  function drawEnemy(e) {
+    var fl = e.flash > 0, x = e.x, y = e.y, r = e.r;
+    ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.beginPath(); ctx.ellipse(x, y + r * 0.8, r * 0.9, r * 0.35, 0, 0, 6.28); ctx.fill();
+    if (e.type === "slime") {
+      var sq = 1 + Math.sin(t * 6 + e.ph) * 0.1;
+      ctx.fillStyle = fl ? "#fff" : "#6fd36f";
+      ctx.beginPath(); ctx.ellipse(x, y + 2, r * sq, r / sq, 0, 0, 6.28); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x - 4, y, 3, 0, 6.28); ctx.arc(x + 4, y, 3, 0, 6.28); ctx.fill();
+      ctx.fillStyle = "#1c2b1c"; ctx.beginPath(); ctx.arc(x - 4, y + 1, 1.4, 0, 6.28); ctx.arc(x + 4, y + 1, 1.4, 0, 6.28); ctx.fill();
+    } else if (e.type === "bat") {
+      var w = Math.sin(t * 18 + e.ph) * r * 0.9;
+      ctx.fillStyle = fl ? "#fff" : "#a56bff";
+      ctx.beginPath(); ctx.moveTo(x - r * 0.4, y); ctx.lineTo(x - r * 2.2, y - w); ctx.lineTo(x - r * 1.5, y + r * 0.6); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + r * 0.4, y); ctx.lineTo(x + r * 2.2, y - w); ctx.lineTo(x + r * 1.5, y + r * 0.6); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.28); ctx.fill();
+      ctx.fillStyle = "#ff4b5e"; ctx.fillRect(x - 4, y - 2, 2.5, 2.5); ctx.fillRect(x + 1.5, y - 2, 2.5, 2.5);
+    } else if (e.type === "brute") {
+      ctx.fillStyle = fl ? "#fff" : "#c4553b";
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x - r * 0.5, y - r * 1.7); ctx.lineTo(x - r * 0.1, y - r); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + r, y - r); ctx.lineTo(x + r * 0.5, y - r * 1.7); ctx.lineTo(x + r * 0.1, y - r); ctx.fill();
+      ctx.fillStyle = "#ffe36b"; ctx.fillRect(x - 8, y - 4, 5, 4); ctx.fillRect(x + 3, y - 4, 5, 4);
+      ctx.fillStyle = "#3a1810"; ctx.fillRect(x - 7, y + 5, 14, 3);
+    } else {
+      ctx.fillStyle = fl ? "#fff" : "#7a1f2b";
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.28); ctx.fill();
+      ctx.fillStyle = fl ? "#fff" : "#ffcf5a";
+      for (var i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(x + i * 10 - 5, y - r + 4); ctx.lineTo(x + i * 10, y - r - 12 + Math.abs(i) * 4); ctx.lineTo(x + i * 10 + 5, y - r + 4); ctx.fill(); }
+      ctx.fillStyle = "#ffe9a8"; ctx.beginPath(); ctx.arc(x - 10, y - 3, 6, 0, 6.28); ctx.arc(x + 10, y - 3, 6, 0, 6.28); ctx.fill();
+      ctx.fillStyle = "#2a0a10"; ctx.beginPath(); ctx.arc(x - 10, y - 2, 2.6, 0, 6.28); ctx.arc(x + 10, y - 2, 2.6, 0, 6.28); ctx.fill();
+      ctx.fillRect(x - 10, y + 10, 20, 4);
+    }
+    if (e.type === "brute" || e.type === "boss") {
+      var bw = r * 2, by = y - r - (e.type === "boss" ? 18 : 12);
+      ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(x - bw / 2, by, bw, 4);
+      ctx.fillStyle = "#ff5d6c"; ctx.fillRect(x - bw / 2, by, bw * Math.max(0, e.hp / e.maxhp), 4);
+    }
+  }
+
+  function draw() {
+    ctx.save();
+    if (shake > 0 && !reduce) ctx.translate((Math.random() - .5) * shake * 10, (Math.random() - .5) * shake * 10);
+    ctx.fillStyle = "#14121f"; ctx.fillRect(-20, -20, W + 40, H + 40);
+    ctx.strokeStyle = "rgba(120,110,190,.10)"; ctx.lineWidth = 1; ctx.beginPath();
+    for (var gx = 0; gx <= W; gx += 40) { ctx.moveTo(gx, 0); ctx.lineTo(gx, H); }
+    for (var gy = 0; gy <= H; gy += 40) { ctx.moveTo(0, gy); ctx.lineTo(W, gy); }
+    ctx.stroke();
+    ctx.fillStyle = "rgba(120,110,190,.10)";
+    tiles.forEach(function (c) { ctx.fillRect(c.x, c.y, c.s, 1.5); });
+
+    gems.forEach(function (g) {
+      if (g.heart) { ctx.fillStyle = "#ff5d6c"; ctx.font = "800 14px " + FONT; ctx.textAlign = "center"; ctx.fillText("♥", g.x, g.y + 5); return; }
+      var s = g.v >= 4 ? 7 : 5, c = g.v >= 4 ? "#ffb454" : "#7fe3ff";
+      ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(g.x, g.y - s); ctx.lineTo(g.x + s * .7, g.y); ctx.lineTo(g.x, g.y + s); ctx.lineTo(g.x - s * .7, g.y); ctx.closePath(); ctx.fill();
+    });
+
+    enemies.slice().sort(function (a, b) { return a.y - b.y; }).forEach(drawEnemy);
+
+    // player
+    var blink = P.inv > 0 && Math.floor(t * 20) % 2 === 0;
+    ctx.globalAlpha = blink ? .35 : 1;
+    ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.beginPath(); ctx.ellipse(P.x, P.y + 10, 11, 4, 0, 0, 6.28); ctx.fill();
+    var fa = Math.atan2(P.fy, P.fx);
+    ctx.fillStyle = "#2b4f9e"; ctx.beginPath(); ctx.arc(P.x - P.fx * 4, P.y - P.fy * 4, P.r + 1, 0, 6.28); ctx.fill();
+    ctx.fillStyle = "#5aa9ff"; ctx.beginPath(); ctx.arc(P.x, P.y, P.r, 0, 6.28); ctx.fill();
+    ctx.fillStyle = "#ffe0b8"; ctx.beginPath(); ctx.arc(P.x + P.fx * 4, P.y + P.fy * 4 - 1, 5, 0, 6.28); ctx.fill();
+    ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(P.x + P.fx * 6.5 - 1.5, P.y + P.fy * 6, 1.1, 0, 6.28); ctx.arc(P.x + P.fx * 6.5 + 2, P.y + P.fy * 6, 1.1, 0, 6.28); ctx.fill();
+    ctx.strokeStyle = "#e8eefc"; ctx.lineWidth = 3; ctx.beginPath();
+    ctx.moveTo(P.x + Math.cos(fa + 1.2) * 8, P.y + Math.sin(fa + 1.2) * 8);
+    ctx.lineTo(P.x + Math.cos(fa + 0.7) * 20, P.y + Math.sin(fa + 0.7) * 20); ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    for (var bi = 0; bi < P.blades; bi++) {
+      var ba = P.ang + bi * 6.283 / P.blades, bx = P.x + Math.cos(ba) * 42, by = P.y + Math.sin(ba) * 42;
+      ctx.save(); ctx.translate(bx, by); ctx.rotate(ba + 1.57);
+      ctx.fillStyle = "#e8eefc"; ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(4, 0); ctx.lineTo(0, 9); ctx.lineTo(-4, 0); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    shots.forEach(function (s) {
+      ctx.strokeStyle = "rgba(255,210,100,.5)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x - s.vx * 0.04, s.y - s.vy * 0.04); ctx.stroke();
+      ctx.fillStyle = "#ffe08a"; ctx.beginPath(); ctx.arc(s.x, s.y, 4, 0, 6.28); ctx.fill();
+    });
+    parts.forEach(function (p) { ctx.globalAlpha = Math.max(0, p.life * 2); ctx.fillStyle = p.c; ctx.fillRect(p.x - 2, p.y - 2, 4, 4); });
+    ctx.globalAlpha = 1; ctx.textAlign = "center";
+    floaters.forEach(function (f) {
+      ctx.globalAlpha = Math.min(1, f.t * 2.5); ctx.fillStyle = f.c; ctx.font = "800 " + (f.sm ? 11 : 15) + "px " + FONT; ctx.fillText(f.s, f.x, f.y);
+    });
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    var vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.75);
+    vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.45)");
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    if (flash > 0) { ctx.fillStyle = "rgba(255,93,108," + (flash * .4) + ")"; ctx.fillRect(0, 0, W, H); }
+
+    if (joy.on) {
+      ctx.strokeStyle = "rgba(236,232,250,.3)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(joy.ox, joy.oy, 40, 0, 6.28); ctx.stroke();
+      ctx.fillStyle = "rgba(236,232,250,.35)"; ctx.beginPath(); ctx.arc(joy.ox + joy.dx * 40, joy.oy + joy.dy * 40, 14, 0, 6.28); ctx.fill();
+    }
+    if (bannerT > 0 && state !== "ready") {
+      ctx.textAlign = "center"; ctx.globalAlpha = Math.min(1, bannerT * 2);
+      ctx.fillStyle = "#fff"; ctx.font = "800 26px " + FONT; ctx.fillText(banner, W / 2, 90); ctx.globalAlpha = 1;
+    }
+  }
+
+  /* ---------- flow ---------- */
+  function start() { ensureAudio(); reset(); state = "play"; overlay.hidden = true; lvlup.hidden = true; $("pauseov").hidden = true; }
+  function end(quit) {
+    state = "over";
+    var isBest = Math.floor(time) > best;
+    if (isBest) { best = Math.floor(time); bestEl.textContent = fmt(best); rec = { t: best, k: kills, l: P.lvl }; try { localStorage.setItem(bestKey(), String(best)); localStorage.setItem(recKey(), JSON.stringify(rec)); } catch (e) {} }
+    if (!quit) { beep(400, .2, "triangle", .07, 300, 0); beep(300, .2, "triangle", .07, 220, .2); beep(200, .4, "triangle", .07, 120, .4); }
+    ot.textContent = quit ? "已退出遊戲" : "你倒下了";
+    od.textContent = isBest ? "新的最久存活紀錄已保存。" : (quit ? "成績已保存。" : "再挑戰一次,試著撐過下一隻首領。");
+    orr.hidden = false;
+    orr.textContent = MODES[mode].name + " · 本局 存活 " + fmt(time) + " · 擊殺 " + kills + " · 等級 " + P.lvl;
+    go.textContent = "再戰一次"; overlay.hidden = false;
+  }
+  go.addEventListener("click", start);
+
+  function toLogical(e) { var r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
+  document.addEventListener("selectstart", function (e) { e.preventDefault(); });
+  document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  cv.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    var p = toLogical(e); joy.on = true; joy.id = e.pointerId; joy.ox = p.x; joy.oy = p.y; joy.dx = 0; joy.dy = 0;
+    try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+  });
+  cv.addEventListener("pointermove", function (e) {
+    if (!joy.on || e.pointerId !== joy.id) return;
+    var p = toLogical(e), vx = p.x - joy.ox, vy = p.y - joy.oy, l = Math.hypot(vx, vy);
+    if (l > 40) { joy.ox += vx / l * (l - 40); joy.oy += vy / l * (l - 40); vx = p.x - joy.ox; vy = p.y - joy.oy; l = 40; }
+    joy.dx = l > 6 ? vx / 40 : 0; joy.dy = l > 6 ? vy / 40 : 0;
+  });
+  function endJoy(e) { if (e.pointerId === joy.id) { joy.on = false; joy.dx = 0; joy.dy = 0; } }
+  cv.addEventListener("pointerup", endJoy); cv.addEventListener("pointercancel", endJoy);
+
+  var KM = { ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right", ArrowUp: "up", w: "up", ArrowDown: "down", s: "down" };
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "p" || e.key === "P" || e.key === "Escape") {
+      if (state === "play") pauseGame(); else if (state === "paused") resumeGame();
+      e.preventDefault(); return;
+    }
+    var k = KM[e.key];
+    if (k) { keys[k] = true; e.preventDefault(); return; }
+    if (state === "levelup" && e.key >= "1" && e.key <= "3") {
+      var b = cardsEl.children[parseInt(e.key, 10) - 1]; if (b) b.click(); return;
+    }
+    if ((e.key === "Enter" || e.key === " ") && (state === "ready" || state === "over") && document.activeElement !== go && document.activeElement !== sndBtn) { start(); e.preventDefault(); }
+  });
+  window.addEventListener("keyup", function (e) { var k = KM[e.key]; if (k) keys[k] = false; });
+
+  var pauseBtn = $("pausebtn"), pauseOv = $("pauseov");
+  function pauseGame() {
+    if (state !== "play") return;
+    state = "paused"; keys = {}; joy.on = false; joy.dx = 0; joy.dy = 0;
+    pauseOv.hidden = false; $("resume").focus();
+  }
+  function resumeGame() {
+    if (state !== "paused") return;
+    state = "play"; pauseOv.hidden = true; last = performance.now();
+  }
+  pauseBtn.addEventListener("click", pauseGame);
+  $("resume").addEventListener("click", resumeGame);
+  $("restart").addEventListener("click", function () { pauseOv.hidden = true; start(); });
+  var clearBtn = $("clear"), clearT = null;
+  function resetClearLabel() { clearT = null; clearBtn.textContent = "清除紀錄"; }
+  clearBtn.addEventListener("click", function () {
+    if (clearT === null) {
+      clearBtn.textContent = "確定清除?再按一次";
+      clearT = setTimeout(resetClearLabel, 3000);
+      return;
+    }
+    clearTimeout(clearT);
+    try {
+      ["dungeon-hunter-best", "dungeon-hunter-best-easy", "dungeon-hunter-best-hard", "dungeon-hunter-rec-easy", "dungeon-hunter-rec-normal", "dungeon-hunter-rec-hard", "dungeon-hunter-mode"].forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) {}
+    best = 0; rec = null; bestEl.textContent = fmt(0); showRecord();
+    clearBtn.textContent = "已清除";
+    clearT = setTimeout(resetClearLabel, 1500);
+  });
+  $("quit").addEventListener("click", function () { if (state !== "paused") return; pauseOv.hidden = true; end(true); });
+  document.addEventListener("visibilitychange", function () { if (document.hidden) pauseGame(); });
+
+  reset();
+  var last = performance.now();
+  function loop(now) {
+    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    update(dt); draw();
+    pauseBtn.hidden = state !== "play";
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+
+</body></html>
